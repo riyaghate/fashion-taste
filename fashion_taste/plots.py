@@ -62,16 +62,15 @@ def main_figure(P):
             ax.plot([lo, hi], [y, y], color=family_color(n), lw=2, solid_capstyle="round")
             ax.plot(v, y, "o", ms=8, color=family_color(n), mec=SURF, mew=2)
             ax.text(v, y + 0.22, f"{v:.2f}", ha="center", va="bottom", fontsize=9, color=INK, bbox=dict(facecolor=SURF, edgecolor="none", pad=1))
-        top = max(ref, np.nanmax(df[f"{col}_hi"].astype(float))) + 0.12
+        top = max(ref, np.nanmax(df[f"{col}_hi"].astype(float))) + 0.08
         ax.set_xlim(min(chance, np.nanmin(df[f"{col}_lo"].astype(float))) - 0.03, top)
-        ax.axvline(chance, color=INK2, lw=1, ls=":")
-        ax.axvline(ref, color=AQUA, lw=1.5, ls="--")
-        ax.text(chance, len(names) - 0.2, "chance", fontsize=8, color=INK2, ha="center")
-        ax.text(ref, len(names) - 0.2, "specialist\n(published)", fontsize=8, color=INK2, ha="center")
+        ax.axvline(chance, color=INK2, lw=1, ls=":", label="chance")
+        ax.axvline(ref, color=AQUA, lw=1.5, ls="--", label="published specialist (2018)")
         ax.set_title(title, loc="left", fontsize=11, color=INK)
         ax.set_yticks(range(len(names)), names)
-        ax.set_ylim(-0.6, len(names))
+        ax.set_ylim(-0.6, len(names) - 0.4)
         ax.grid(axis="y", visible=False)
+    axes[0].legend(loc="upper center", bbox_to_anchor=(0.5 * len(panels), -0.12), ncol=2, frameon=False, fontsize=9)
     save(fig, P, "fig_main_results")
 
 
@@ -103,6 +102,36 @@ def rules_heatmap(P):
     ax.set_title("Hard negatives: how often the original outfit beats its one-rule-broken version",
                  loc="left", fontsize=10, color=INK)
     save(fig, P, "fig_hard_negative_heatmap")
+
+
+def above_control_heatmap(P):
+    """Rule accuracy minus control accuracy: preference that is due to the broken rule, not to
+    'this is the original outfit'. 0 = no rule understanding beyond the control."""
+    f = P["results"] / "main_results.csv"
+    if not f.exists():
+        return
+    df = pd.read_csv(f, index_col=0)
+    cols = [f"above_control_{r}" for r in RULES if f"above_control_{r}" in df]
+    if not cols:
+        return
+    M = df[cols].astype(float)
+    lim = max(0.3, float(np.nanmax(np.abs(M.values))))
+    fig, ax = plt.subplots(figsize=(1.3 * len(cols) + 2.5, 0.5 * len(M) + 1.2))
+    ax.imshow(M.values, cmap=DIVERGING, vmin=-lim, vmax=lim, aspect="auto")
+    for i in range(M.shape[0]):
+        for j in range(M.shape[1]):
+            v = M.values[i, j]
+            if not np.isnan(v):
+                ax.text(j, i, f"{v:+.2f}", ha="center", va="center", fontsize=9,
+                        color=INK if abs(v) < 0.6 * lim else "white")
+    ax.set_xticks(range(len(cols)), [c.replace("above_control_", "").capitalize() for c in cols])
+    ax.set_yticks(range(len(M)), M.index)
+    ax.grid(False)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    ax.set_title("Rule understanding beyond the control (rule accuracy minus control accuracy)",
+                 loc="left", fontsize=10, color=INK)
+    save(fig, P, "fig_above_control_heatmap")
 
 
 def human_agreement(P):
@@ -146,6 +175,7 @@ def attribute_figure(P):
         ax.text(v + 0.01, y, f"{v:.0%}", va="center", fontsize=9)
     ax.set_xlim(0, 1)
     ax.set_xlabel("Keyword rule and CLIP agree (items with a keyword label)")
+    ax.set_title("How often two independent attribute taggers agree", loc="left", fontsize=10)
     ax.grid(axis="y", visible=False)
     save(fig, P, "fig_attribute_agreement")
 
@@ -177,7 +207,7 @@ def training_curves(P):
 def main():
     a = add_path_args(argparse.ArgumentParser()).parse_args()
     P = work_paths(a.work)
-    for fn in (main_figure, rules_heatmap, human_agreement, attribute_figure, training_curves):
+    for fn in (main_figure, rules_heatmap, above_control_heatmap, human_agreement, attribute_figure, training_curves):
         try:
             fn(P)
         except Exception as e:  # one missing input should not block the other figures

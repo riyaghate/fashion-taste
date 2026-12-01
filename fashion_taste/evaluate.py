@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from . import data, tasks as T
+from .fashion_taste import data, tasks as T
 from .clip_utils import EmbeddingTable
 from .config import RULES, SEED, add_path_args, work_paths
 from .scoring import score_tasks
@@ -75,20 +75,31 @@ def metrics(tasks, scores):
             out[f"hn_{rule}_ties"] = float((w == 0.5).mean())
     if all(f"hn_{r}" in out for r in RULES):
         out["hn_mean"] = float(np.mean([out[f"hn_{r}"] for r in RULES]))
+    if "hn_control" in out:  # the fair measure: how much better than "something changed"
+        for r in RULES:
+            if f"hn_{r}" in out:
+                out[f"above_control_{r}"] = out[f"hn_{r}"] - out["hn_control"]
     return out
 
 
-def method_scores(P, ds, tasks):
+def method_scores(P, ds, tasks, min_coverage=0.95):
     """method name -> DataFrame(task,id,score,choice)."""
     res = {}
     for key, name in CLIP_METHODS.items():
         if EmbeddingTable.exists(P["emb"], key):
             res[name] = pd.DataFrame(score_tasks(EmbeddingTable.load(P["emb"], key), tasks))
+    wanted = {(t["task"], str(t["id"])) for t in tasks}
     for s in STRATEGIES:
         f = P["results"] / f"scores_gemini_{s}.csv"
         if f.exists():
             df = pd.read_csv(f)
             df["id"] = df["id"].astype(str)
+            have = set(zip(df["task"], df["id"])) & wanted
+            coverage = len(have) / max(1, len(wanted))
+            if coverage < min_coverage:
+                print(f"skipping Gemini ({s}): only {coverage:.0%} of questions answered so far "
+                      f"(needs {min_coverage:.0%}; re-run cell 12 to finish it)")
+                continue
             res[f"Gemini ({s})"] = df
     for df in res.values():
         for col in ("score", "choice"):
@@ -99,7 +110,8 @@ def method_scores(P, ds, tasks):
 
 def table(results):
     df = pd.DataFrame(results).T
-    order = [c for c in ["compat_auc", "fitb_acc"] + [f"hn_{r}" for r in RULES] + ["hn_mean", "hn_control"] if c in df]
+    order = [c for c in ["compat_auc", "fitb_acc"] + [f"hn_{r}" for r in RULES] + ["hn_mean", "hn_control"]
+             + [f"above_control_{r}" for r in RULES] if c in df]
     return df, df[order]
 
 
@@ -127,7 +139,8 @@ def main():
     detail, short = table(res)
     detail.to_csv(P["results"] / "main_results.csv")
     print("=== Same subset for every method (main / ablation table) ===")
-    print(short.round(3).to_string())
+    with pd.option_context("display.width", 250):
+        print(short.round(3).to_string())
 
     full_res = {}
     for key, name in CLIP_METHODS.items():
@@ -137,7 +150,8 @@ def main():
         fd, fs = table(full_res)
         fd.to_csv(P["results"] / "full_test_results.csv")
         print("\n=== CLIP variants on the full test set ===")
-        print(fs.round(3).to_string())
+        with pd.option_context("display.width", 250):
+            print(fs.round(3).to_string())
     print("\nPublished reference (Vasileva et al. 2018, type-aware, nondisjoint): AUC 0.86, FITB 0.553 "
           "(their released improved checkpoint: AUC 0.88, FITB 0.576)")
 

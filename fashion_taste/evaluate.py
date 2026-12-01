@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from .fashion_taste import data, tasks as T
+from . import data, tasks as T
 from .clip_utils import EmbeddingTable
 from .config import RULES, SEED, add_path_args, work_paths
 from .scoring import score_tasks
